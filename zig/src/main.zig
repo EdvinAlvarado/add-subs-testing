@@ -126,19 +126,21 @@ fn task(allocator: std.mem.Allocator, output_dir: []const u8, vid: []const u8, s
 }
 
 fn mkvmerge(allocator: std.mem.Allocator, output_dir: []const u8, vid: []const u8, sub: []const u8, language: []const u8) ProgramError!void {
-    const outoput_vid = try std.fs.path.join(allocator, &.{ output_dir, vid });
-    defer allocator.free(outoput_vid);
+    const output_vid = try std.fs.path.join(allocator, &.{ output_dir, vid });
+    defer allocator.free(output_vid);
+    const lang = try std.fmt.allocPrint(allocator, "0:{s}", language);
+    defer allocator.free(lang);
 
     const argv: [9][]const u8 = &[_][]const u8{
         "mkvmerge",
         "-o",
-        try allocator.dupe(u8, outoput_vid),
-        try allocator.dupe(u8, vid),
+        output_vid,
+        vid,
         "--language",
-        try allocator.dupe(u8, language),
+        lang,
         "--track-name",
-        try allocator.dupe(u8, language),
-        try allocator.dupe(u8, sub),
+        lang,
+        sub,
     };
     std.debug.print("mkvmerge command: {s}\n", &std.mem.join(allocator, " ", argv));
     defer for (argv) |args| allocator.free(args);
@@ -151,7 +153,7 @@ fn mkvmerge(allocator: std.mem.Allocator, output_dir: []const u8, vid: []const u
 fn ffs(allocator: std.mem.Allocator, vid: []const u8, sub: []const u8, sub_out: []const u8) ProgramError!void {
     const argv: [9][]const u8 = &[_][]const u8{
         "ffs",
-        try allocator.dupe(u8, vid),
+        try allocator.dupe(u8, vid), // maybe allocator.dupe doesn't matter
         "-i",
         try allocator.dupe(u8, sub),
         "-o",

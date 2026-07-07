@@ -22,3 +22,4 @@ go.work
 
 # zig
 .zig-cache
+zig-out
