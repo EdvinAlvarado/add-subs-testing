@@ -44,6 +44,7 @@ fn addsubs(allocator: std.mem.Allocator, jobs: u32, dir: []const u8, videoformat
         .{ "tha", "Thai" },
         .{ "pol", "Polish" },
         .{ "ukr", "Ukrainian" },
+        .{ "fin", "Finnish" },
     });
 
     const language = try langs.get(lang) orelse ProgramError.LanguagNotSupported;

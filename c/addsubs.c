@@ -69,10 +69,15 @@ typedef char* string;
 #define MAX_PATH 4096
 
 
-
 string langs(const string lang) {
 	if (strcmp(lang, "jpn") == 0) {
 		return "Japanese";
+	} if (strcmp(lang, "eng") == 0) {
+		return "English";
+	} if (strcmp(lang, "spa") == 0) {
+		return "Spanish";
+	} if (strcmp(lang, "kor") == 0) {
+		return "Korean";
 	} else {
 		return NULL;
 	}
@@ -94,7 +99,7 @@ typedef struct {
 	size_t len;
 } array;
 
-array init_arr() {
+array init_arr(void) {
 	array ret = {
 		.len = 0,
 	};

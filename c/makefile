@@ -1,6 +1,5 @@
-
-CFLAGS = -std=c23 -Wall -Werror -O2
-DEBUG_FLAGS = -fsanitize=address -g
+CFLAGs = -std=c23
+DEBUG_FLAGS = -Wall -Werror -O0 -fsanitize=address -g -pedantic
 RELEASE_FLAGS = -s
 
 build:
