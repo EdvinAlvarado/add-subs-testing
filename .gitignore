@@ -7,7 +7,7 @@
 *.dll
 *.so
 *.dylib
-c/addsubs
+addsubs
 
 # Test binary, built with `go test -c`
 *.test
