@@ -33,3 +33,5 @@ zig-out
 *.basis
 *.cp
 .lein-repl-history
+.cpcache
+target
