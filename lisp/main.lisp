@@ -32,6 +32,7 @@
     ("pol" . "Polish")
     ("ukr" . "Ukrainian")))
 
+
 (define-condition addsubs-error (error)
   ())
 
@@ -46,6 +47,7 @@
 (define-condition exit-error (addsubs-error)
   ()
   (:report (lambda (c s) (declare (ignore c)) (format s "User cancelled."))))
+
 
 (defun mkvmerge-command (output-dir videofile-src language track-name subfile-src)
   "Build a mkvmerge command string."
@@ -68,6 +70,7 @@
                       :error-output :output
                       :ignore-error-status t)))
 
+
 (defun prompt-yes-no (message)
   "Prompt the user for a yes/no answer. Returns T if yes, NIL if no."
   (format t "~a (Y/n): " message)
@@ -83,6 +86,7 @@
 (defun filter-by-extension (files ext)
   "Return files whose name contains EXT (as in the original Rust code)."
   (remove-if-not (lambda (f) (search ext f :test #'string=)) files))
+
 
 (defun addsubs/options ()
   "Returns the options for the addsubs command."
@@ -183,4 +187,5 @@
       (error (e)
         (format *error-output* "Unexpected error: ~a~%" e)
         (uiop:quit 1)))))
+
 

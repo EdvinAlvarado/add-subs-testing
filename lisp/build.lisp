@@ -18,5 +18,6 @@
  "addsubs"
  :executable t
  :toplevel #'addsubs:main
- :compression 9)
+ :compression 9
+ :purify t)
 

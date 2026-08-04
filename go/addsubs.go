@@ -104,7 +104,8 @@ func AddSubs(dir string, videoformat string, subformat string, lang string) ([]O
 			"0:" + lang,
 			"--track-name",
 			"0:" + langs[lang],
-			s}, " ")
+			s,
+		}, " ")
 
 		go func(args string) {
 			defer wg.Done()
