@@ -27,3 +27,9 @@ zig-out
 
 # lisp
 *.fasl
+
+# clojure
+*.class
+*.basis
+*.cp
+.lein-repl-history
