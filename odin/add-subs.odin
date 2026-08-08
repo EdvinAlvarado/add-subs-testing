@@ -8,7 +8,6 @@ import "core:fmt"
 import "core:mem"
 import "core:os"
 import "core:strings"
-import "core:sync"
 import "core:thread"
 
 
@@ -75,13 +74,11 @@ WorkerData :: struct {
 	name:          string,
 	mkvmerge_proc: os.Process,
 	ffs_proc:      Maybe(os.Process),
-	wg:            ^sync.Wait_Group,
 	error:         Maybe(Error),
 }
 
-
-worker :: proc(t: ^thread.Thread) {
-	fmt.println("Worker started: ", t.id)
+worker :: proc(t: thread.Task) {
+	fmt.println("Worker started: ", t.user_index)
 	data := cast(^WorkerData)t.data
 	ffs_proc, ok := data.ffs_proc.?
 	if ok {
@@ -89,34 +86,32 @@ worker :: proc(t: ^thread.Thread) {
 		if err_wait != nil {
 			fmt.eprintln("Error waiting for ffs process: ", err_wait)
 			data.error = .SyncError
-			sync.wait_group_done(data.wg)
+			fmt.println("Worker failed: ", t.user_index)
 			return
 		}
 		if process_wait.exit_code != 0 {
 			fmt.eprintln("ffs process exited with code: ", process_wait.exit_code)
 			data.error = .SyncError
-			sync.wait_group_done(data.wg)
+			fmt.println("Worker failed: ", t.user_index)
 			return
 		}
 	}
-
 
 	process_wait, err_wait := os.process_wait(data.mkvmerge_proc)
 	if err_wait != nil {
 		fmt.eprintln("Error waiting for mkvmerge process: ", err_wait)
 		data.error = .JoinError
-		sync.wait_group_done(data.wg)
+		fmt.println("Worker failed: ", t.user_index)
 		return
 	}
 	if process_wait.exit_code != 0 {
 		fmt.eprintln("mkvmerge process exited with code: ", process_wait.exit_code)
 		data.error = .JoinError
-		sync.wait_group_done(data.wg)
+		fmt.println("Worker failed: ", t.user_index)
 		return
 	}
 
-	sync.wait_group_done(data.wg)
-	fmt.println("Worker finished: ", t.id)
+	fmt.println("Worker finished: ", t.user_index)
 }
 
 addsubs :: proc(args: ^Args) -> (err: Maybe(Error)) {
@@ -227,9 +222,10 @@ addsubs :: proc(args: ^Args) -> (err: Maybe(Error)) {
 		return .JoinError
 	}
 
-	wg: sync.Wait_Group
-	threads := make([dynamic]^thread.Thread, 0, len(vids))
-	defer delete(threads)
+	threads: thread.Pool
+	thread.pool_init(&threads, context.allocator, len(vids))
+	thread.pool_start(&threads)
+	defer thread.pool_destroy(&threads)
 
 	for v, i in iter {
 
@@ -249,27 +245,24 @@ addsubs :: proc(args: ^Args) -> (err: Maybe(Error)) {
 			return .JoinError
 		}
 
-		t := thread.create(worker)
-		t.user_index = i
-		t.data = &WorkerData {
+		data := &WorkerData {
 			name = v.vid,
 			mkvmerge_proc = process_mkv,
 			ffs_proc = args.sync ? process_ffs : nil,
-			wg = &wg,
 			error = nil,
 		}
-		sync.wait_group_add(&wg, 1)
-		append(&threads, t)
-		thread.start(t)
+		thread.pool_add_task(&threads, context.allocator, worker, data, i)
 	}
 
-	sync.wait_group_wait(&wg)
-	for t in threads {
-		data := cast(^WorkerData)t.data
-		if data.error != nil {
-			fmt.eprintln("Error in worker for file: ", data.name, "\tError: ", data.error)
-			err = err != nil ? err : data.error
+
+	for _ in 0 ..< len(vids) {
+		t, ok_pop := thread.pool_pop_done(&threads)
+		if !ok_pop {
+			fmt.eprintln("Error popping done task")
+			return .JoinError
 		}
+		worker_data := cast(^WorkerData)t.data
+		err = err != nil ? err : worker_data.error.?
 	}
 
 	return err
