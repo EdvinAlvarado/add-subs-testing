@@ -1,6 +1,3 @@
-source: Error encountered while sourcing file '/home/edvin/.api_keys.env':
-source: No such file or directory
-
 const std = @import("std");
 
 // Although this function looks imperative, it does not perform the build
