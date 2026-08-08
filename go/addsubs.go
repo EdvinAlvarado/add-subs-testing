@@ -36,6 +36,12 @@ func AddSubs(dir string, videoformat string, subformat string, lang string) ([]O
 		"jpn": "Japanese",
 		"eng": "English",
 		"spa": "Spanish",
+		"fre": "French",
+		"ita": "Italian",
+		"deu": "German",
+		"rus": "Russian",
+		"chi": "Chinese",
+		"por": "Portuguese",
 		"und": "Undetermined",
 	}
 	if _, ok := langs[lang]; !ok {
