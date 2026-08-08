@@ -8,6 +8,7 @@ build:
 release: build
 	clang $(CFLAGS) $(RELEASE_FLAGS) addsubs.c -o addsubs
 	strip addsubs
+	upx --brute addsubs
 
 expand:
 	gcc -E addsubs.c > addsubs_expanded.c
