@@ -22,13 +22,56 @@ Error :: enum {
 }
 
 Args :: struct {
-	dir:         ^os.File `args:"pos=0" usage:"Directory containing video and subtitle files"`,
-	videoformat: string `args:"pos=1" usage:"Video file format (e.g., mkv, mp4)"`,
-	subformat:   string `args:"pos=2" usage:"Subtitle file format (e.g., srt, ass)"`,
-	lang:        string `args:"pos=3" usage:"Language code for the subtitle track (e.g., eng, jpn)"`,
+	dir:         ^os.File `args:"pos=0, name=d" usage:"Directory containing video and subtitle files"`,
+	videoformat: string `args:"pos=1, name=v" usage:"Video file format (e.g., mkv, mp4)"`,
+	subformat:   string `args:"pos=2, name=s" usage:"Subtitle file format (e.g., srt, ass)"`,
+	lang:        string `args:"pos=3, name=l" usage:"Language code for the subtitle track (e.g., eng, jpn)"`,
 	sync:        bool `usage:"Whether to sync subtitles using ffs before merging"`,
 }
 
+ThreadData :: struct {
+	name:          string,
+	mkvmerge_proc: os.Process,
+	ffs_proc:      Maybe(os.Process),
+	error:         Maybe(Error),
+}
+
+worker :: proc(t: thread.Task) {
+	fmt.println("Worker started: ", t.user_index)
+	data := cast(^ThreadData)t.data
+	ffs_proc, ok := data.ffs_proc.?
+	if ok {
+		process_wait, err_wait := os.process_wait(ffs_proc)
+		if err_wait != nil {
+			fmt.eprintln("Error waiting for ffs process: ", err_wait)
+			data.error = .SyncError
+			fmt.println("Worker failed: ", t.user_index)
+			return
+		}
+		if process_wait.exit_code != 0 {
+			fmt.eprintln("ffs process exited with code: ", process_wait.exit_code)
+			data.error = .SyncError
+			fmt.println("Worker failed: ", t.user_index)
+			return
+		}
+	}
+
+	process_wait, err_wait := os.process_wait(data.mkvmerge_proc)
+	if err_wait != nil {
+		fmt.eprintln("Error waiting for mkvmerge process: ", err_wait)
+		data.error = .JoinError
+		fmt.println("Worker failed: ", t.user_index)
+		return
+	}
+	if process_wait.exit_code != 0 {
+		fmt.eprintln("mkvmerge process exited with code: ", process_wait.exit_code)
+		data.error = .JoinError
+		fmt.println("Worker failed: ", t.user_index)
+		return
+	}
+
+	fmt.println("Worker finished: ", t.user_index)
+}
 mkvmerge :: proc(
 	videofile_src, subfile_src, language, trackname, output_dir: string,
 ) -> (
@@ -70,49 +113,6 @@ sort_strings_in_place :: proc(items: []string) {
 	}
 }
 
-WorkerData :: struct {
-	name:          string,
-	mkvmerge_proc: os.Process,
-	ffs_proc:      Maybe(os.Process),
-	error:         Maybe(Error),
-}
-
-worker :: proc(t: thread.Task) {
-	fmt.println("Worker started: ", t.user_index)
-	data := cast(^WorkerData)t.data
-	ffs_proc, ok := data.ffs_proc.?
-	if ok {
-		process_wait, err_wait := os.process_wait(ffs_proc)
-		if err_wait != nil {
-			fmt.eprintln("Error waiting for ffs process: ", err_wait)
-			data.error = .SyncError
-			fmt.println("Worker failed: ", t.user_index)
-			return
-		}
-		if process_wait.exit_code != 0 {
-			fmt.eprintln("ffs process exited with code: ", process_wait.exit_code)
-			data.error = .SyncError
-			fmt.println("Worker failed: ", t.user_index)
-			return
-		}
-	}
-
-	process_wait, err_wait := os.process_wait(data.mkvmerge_proc)
-	if err_wait != nil {
-		fmt.eprintln("Error waiting for mkvmerge process: ", err_wait)
-		data.error = .JoinError
-		fmt.println("Worker failed: ", t.user_index)
-		return
-	}
-	if process_wait.exit_code != 0 {
-		fmt.eprintln("mkvmerge process exited with code: ", process_wait.exit_code)
-		data.error = .JoinError
-		fmt.println("Worker failed: ", t.user_index)
-		return
-	}
-
-	fmt.println("Worker finished: ", t.user_index)
-}
 
 addsubs :: proc(args: ^Args) -> (err: Maybe(Error)) {
 	langs := map[string]string {
@@ -245,7 +245,7 @@ addsubs :: proc(args: ^Args) -> (err: Maybe(Error)) {
 			return .JoinError
 		}
 
-		data := &WorkerData {
+		data := &ThreadData {
 			name = v.vid,
 			mkvmerge_proc = process_mkv,
 			ffs_proc = args.sync ? process_ffs : nil,
@@ -261,8 +261,8 @@ addsubs :: proc(args: ^Args) -> (err: Maybe(Error)) {
 			fmt.eprintln("Error popping done task")
 			return .JoinError
 		}
-		worker_data := cast(^WorkerData)t.data
-		err = err != nil ? err : worker_data.error.?
+		thread_data := cast(^ThreadData)t.data
+		err = err != nil ? err : thread_data.error.?
 	}
 
 	return err
