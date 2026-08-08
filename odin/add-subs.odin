@@ -8,6 +8,8 @@ import "core:fmt"
 import "core:mem"
 import "core:os"
 import "core:strings"
+import "core:sync"
+import "core:thread"
 
 
 Error :: enum {
@@ -17,6 +19,7 @@ Error :: enum {
 	ExitError,
 	InputError,
 	JoinError,
+	SyncError,
 }
 
 Args :: struct {
@@ -68,7 +71,55 @@ sort_strings_in_place :: proc(items: []string) {
 	}
 }
 
-addsubs :: proc(args: ^Args) -> Error {
+WorkerData :: struct {
+	name:          string,
+	mkvmerge_proc: os.Process,
+	ffs_proc:      Maybe(os.Process),
+	wg:            ^sync.Wait_Group,
+	error:         Maybe(Error),
+}
+
+
+worker :: proc(t: ^thread.Thread) {
+	fmt.println("Worker started: ", t.id)
+	data := cast(^WorkerData)t.data
+	ffs_proc, ok := data.ffs_proc.?
+	if ok {
+		process_wait, err_wait := os.process_wait(ffs_proc)
+		if err_wait != nil {
+			fmt.eprintln("Error waiting for ffs process: ", err_wait)
+			data.error = .SyncError
+			sync.wait_group_done(data.wg)
+			return
+		}
+		if process_wait.exit_code != 0 {
+			fmt.eprintln("ffs process exited with code: ", process_wait.exit_code)
+			data.error = .SyncError
+			sync.wait_group_done(data.wg)
+			return
+		}
+	}
+
+
+	process_wait, err_wait := os.process_wait(data.mkvmerge_proc)
+	if err_wait != nil {
+		fmt.eprintln("Error waiting for mkvmerge process: ", err_wait)
+		data.error = .JoinError
+		sync.wait_group_done(data.wg)
+		return
+	}
+	if process_wait.exit_code != 0 {
+		fmt.eprintln("mkvmerge process exited with code: ", process_wait.exit_code)
+		data.error = .JoinError
+		sync.wait_group_done(data.wg)
+		return
+	}
+
+	sync.wait_group_done(data.wg)
+	fmt.println("Worker finished: ", t.id)
+}
+
+addsubs :: proc(args: ^Args) -> (err: Maybe(Error)) {
 	langs := map[string]string {
 		"jpn" = "Japanese",
 		"eng" = "English",
@@ -170,27 +221,25 @@ addsubs :: proc(args: ^Args) -> Error {
 		fmt.eprintln("Error creating output directory: ", ee)
 		return .JoinError
 	}
-	err := os.make_directory(output_dir)
-	if err != nil {
+	err_dirr := os.make_directory(output_dir)
+	if err_dirr != nil {
 		fmt.eprintln("Error creating output directory: ", ee)
 		return .JoinError
 	}
 
-	for v, _ in iter {
+	wg: sync.Wait_Group
+	threads := make([dynamic]^thread.Thread, 0, len(vids))
+	defer delete(threads)
+
+	for v, i in iter {
+
+		process_ffs: os.Process
 		if args.sync {
-			process_ffs, err_f := ffs(v.vid, v.sub, v.sub)
+			err_f: Maybe(os.Error)
+			process_ffs, err_f = ffs(v.vid, v.sub, v.sub)
 			if err_f != nil {
 				fmt.eprintln("Error syncing subtitles: ", err)
-				return .JoinError
-			}
-			process_wait, err_wait := os.process_wait(process_ffs)
-			if err != nil {
-				fmt.eprintln("Error waiting for ffs process: ", err_wait)
-				return .JoinError
-			}
-			if process_wait.exit_code != 0 {
-				fmt.eprintln("ffs process exited with code: ", process_wait.exit_code)
-				return .JoinError
+				return .SyncError
 			}
 		}
 
@@ -199,18 +248,31 @@ addsubs :: proc(args: ^Args) -> Error {
 			fmt.eprintln("Error merging subtitles: ", err)
 			return .JoinError
 		}
-		process_wait, err_wait := os.process_wait(process_mkv)
-		if err != nil {
-			fmt.eprintln("Error waiting for mkvmerge process: ", err_wait)
-			return .JoinError
+
+		t := thread.create(worker)
+		t.user_index = i
+		t.data = &WorkerData {
+			name = v.vid,
+			mkvmerge_proc = process_mkv,
+			ffs_proc = args.sync ? process_ffs : nil,
+			wg = &wg,
+			error = nil,
 		}
-		if process_wait.exit_code != 0 {
-			fmt.eprintln("mkvmerge process exited with code: ", process_wait.exit_code)
-			return .JoinError
+		sync.wait_group_add(&wg, 1)
+		append(&threads, t)
+		thread.start(t)
+	}
+
+	sync.wait_group_wait(&wg)
+	for t in threads {
+		data := cast(^WorkerData)t.data
+		if data.error != nil {
+			fmt.eprintln("Error in worker for file: ", data.name, "\tError: ", data.error)
+			err = err != nil ? err : data.error
 		}
 	}
 
-	return nil
+	return err
 }
 
 main :: proc() {
@@ -235,7 +297,6 @@ main :: proc() {
 	flags.parse_or_exit(&args, os.args)
 	err := addsubs(&args)
 	if err != nil {
-		fmt.eprintln("Error: ", err)
 		os.exit(1)
 	}
 }
