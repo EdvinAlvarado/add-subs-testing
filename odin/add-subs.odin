@@ -287,7 +287,24 @@ main :: proc() {
 
 
 	args: Args
-	flags.parse_or_exit(&args, os.args)
+	flags.parse_or_exit(&args, os.args, style = .Unix)
+
+
+	// Adding Defaults
+	cwd :: #directory
+	if args.dir == nil {
+		file_err: os.Error
+		args.dir, file_err = os.open(cwd)
+		if file_err != nil {
+			fmt.eprintfln("Error opening current directory: ", file_err)
+			os.exit(1)
+		}
+	}
+	args.videoformat = args.videoformat == "" ? "mkv" : args.videoformat
+	args.subformat = args.subformat == "" ? "srt" : args.subformat
+	args.lang = args.lang == "" ? "jpn" : args.lang
+
+	// Run the main function
 	err := addsubs(&args)
 	if err != nil {
 		os.exit(1)
