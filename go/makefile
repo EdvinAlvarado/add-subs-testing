@@ -2,5 +2,5 @@
 
 build:
 	go build -ldflags="-s -w"
-compress:
+compress: build
 	upx --brute addsubs
