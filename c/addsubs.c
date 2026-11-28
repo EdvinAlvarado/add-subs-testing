@@ -20,6 +20,10 @@
 #define i_keyclone cstr_clone
 #include <stc/vec.h>
 
+#define DIR_PERMS 0770 // Directory permissions for mkdir
+#define RESPONSE_MAX 10 // Maximum length for user response input
+#define ARG_COUNT 5 // Expected number of command-line arguments
+
 enum ProgramError {
 	LANGUAGE_ERR = 1,
 	DIR_ERR,
@@ -37,7 +41,7 @@ enum ProgramError {
 	MKVMERGE_ERR,
 };
 
-char* program_error_msg(int err) {
+static const char* program_error_msg(int err) {
 	switch (err) {
 		case LANGUAGE_ERR:
 			return "LANGUAGE_ERR: language not supported.";
@@ -72,26 +76,46 @@ char* program_error_msg(int err) {
 	}
 }
 
-int program_error_puts_return(int err) {
+static int program_error_puts_return(int err) {
 	puts(program_error_msg(err));
 	return err;
 }
 
-char* langs(const char* lang) {
-	if (strcmp(lang, "jpn") == 0) {
-		return "Japanese";
-	} if (strcmp(lang, "eng") == 0) {
-		return "English";
-	} if (strcmp(lang, "spa") == 0) {
-		return "Spanish";
-	} if (strcmp(lang, "kor") == 0) {
-		return "Korean";
-	} else {
+static const struct {
+	const char* lang;
+	const char* name;
+} LANG_MAP[] = {
+	{"kor", "Korean"},
+	{"fre", "French"},
+	{"ger", "German"},
+	{"ita", "Italian"},
+	{"por", "Portuguese"},
+	{"rus", "Russian"},
+	{"chi", "Chinese"},
+	{"ara", "Arabic"},
+	{"tur", "Turkish"},
+	{"jpn", "Japanese"},
+	{"eng", "English"},
+	{"spa", "Spanish"},
+};
+
+#define COUNT(a) (sizeof (a) / sizeof (a)[0])
+
+static const char* langs(const char* lang) {
+
+	if (lang == NULL) {
 		return NULL;
 	}
+
+	for (size_t i = 0; i < COUNT(LANG_MAP); ++i) {
+		if (strcmp(LANG_MAP[i].lang, lang) == 0) {
+			return LANG_MAP[i].name;
+		}
+	}
+	return NULL;
 }
 
-pid_t spawn(const char** cmd) {
+static pid_t spawn(const char** cmd) {
 	pid_t pid = fork();
 	if (pid < 0) {
 		return pid;
@@ -101,7 +125,7 @@ pid_t spawn(const char** cmd) {
 	_exit(EXEC_ERR);
 }
 
-int reap(pid_t pid) {
+static int reap(pid_t pid) {
 	int status;
 	while (waitpid(pid, &status, 0) < 0) {
 		return REAP_ERR; // only return error if waitpid fails, otherwise keep waiting for child to exit
@@ -116,7 +140,7 @@ int reap(pid_t pid) {
 	return 0;
 }
 
-int addsubs(const char* dir, const char* videoformat, const char* subformat, const char* lang) {
+static int addsubs(const char* dir, const char* videoformat, const char* subformat, const char* lang) {
 	const char* language = langs(lang);
 	if (language == NULL) {
 		return program_error_puts_return(LANGUAGE_ERR);
@@ -168,7 +192,7 @@ int addsubs(const char* dir, const char* videoformat, const char* subformat, con
 			printf("%s \t %s\n", cstr_str(sub), cstr_str(vid));
 		}
 		
-		char response[10];
+		char response[RESPONSE_MAX];
 		if (fgets(response, sizeof(response), stdin) == NULL) {
 			result = RESPONSE_ERR;
 			goto cleanup;
@@ -187,7 +211,7 @@ int addsubs(const char* dir, const char* videoformat, const char* subformat, con
 	char output_dir[PATH_MAX];
 	strcpy(output_dir, dir);
 	strcat(output_dir, os);
-	int ret = mkdir(output_dir, 0770);
+	int ret = mkdir(output_dir, DIR_PERMS);
 	if (ret != 0 && errno != EEXIST) {
 		result = OUTPUT_MKDIR_ERR;
 		goto cleanup;
@@ -218,7 +242,7 @@ int addsubs(const char* dir, const char* videoformat, const char* subformat, con
 				"--track-name",
 				cstr_str(&language_f),
 				cstr_str(sub),
-				NULL
+				NULL,
 			};
 
 			pid_t pid = spawn(cmd);
@@ -229,7 +253,7 @@ int addsubs(const char* dir, const char* videoformat, const char* subformat, con
 				pids[pid_counter++] = pid;
 			}
 		}
-		if (fork_failed) break;
+		if (fork_failed) { break; };
 	}
 
 	for (size_t i = 0; i < pid_counter; ++i) {
@@ -237,7 +261,8 @@ int addsubs(const char* dir, const char* videoformat, const char* subformat, con
 		if (reap_result == CMD_ERR) {
 			result = MKVMERGE_ERR;
 			break;
-		} else if (reap_result != 0 && result == 0) {
+		}
+		if (reap_result != 0 && result == 0) {
 			result = reap_result;
 			break;
 		}
@@ -251,7 +276,7 @@ cleanup:
 }
 
 int main(int argc, char* argv[]) {
-	if (argc != 5) {
+	if (argc != ARG_COUNT) {
 		return program_error_puts_return(ARG_COUNT_ERR);
 	}
 	int ret = addsubs(argv[1], argv[2], argv[3], argv[4]);
