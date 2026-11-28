@@ -1,24 +1,24 @@
-#include <asm-generic/errno-base.h>
-#include <linux/limits.h>
-#define _DEFAULT_SOURCE
-#include <dirent.h>
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
-#include <pthread.h>
-#include <sys/stat.h> // mkdir
-#include <sys/wait.h> // waitpid
-#include <errno.h> // get libc error
-#include <stc/cstr.h>
+#include <asm-generic/errno-base.h> // Error number definitions
+#include <linux/limits.h> // Constants for limits (e.g., PATH_MAX)
+#define _DEFAULT_SOURCE // Enables GNU extensions
+#include <dirent.h> // Directory entry definitions and functions
+#include <stdbool.h> // Boolean type definitions
+#include <stddef.h> // Common definitions (size_t, NULL, etc.)
+#include <stdio.h> // Standard I/O functions
+#include <stdlib.h> // Standard library functions (malloc, free, etc.)
+#include <string.h> // String manipulation functions
+#include <unistd.h> // POSIX operating system API functions
+#include <pthread.h> // POSIX threads for multithreading
+#include <sys/stat.h> // File status and creation functions (mkdir)
+#include <sys/wait.h> // Process termination (waitpid)
+#include <errno.h> // Error handling definitions
+#include <stc/cstr.h> // C string manipulation library
 #define i_keypro cstr
 #define i_cmp cstr_raw_cmp
 #define i_eq cstr_raw_eq
 #define i_keydrop cstr_drop
 #define i_keyclone cstr_clone
-#include <stc/vec.h>
+#include <stc/vec.h> // C vector (dynamic array) implementation
 
 #define DIR_PERMS 0770 // Directory permissions for mkdir
 #define RESPONSE_MAX 10 // Maximum length for user response input
