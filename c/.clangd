@@ -1,2 +1,9 @@
 CompileFlags:
-  Add: [-std=c23, -Werror, -Wall, -fsanitize=address]
+  Add:
+    [
+      -std=c23,
+      -Werror,
+      -Wall,
+      -fsanitize=address,
+      -I/home/edvin/.local/include/,
+    ]

@@ -7,10 +7,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <pthread.h>
 #include <sys/stat.h> // mkdir
+#include <sys/wait.h> // waitpid
 #include <errno.h> // get libc error
-
+#include <stc/cstr.h>
+#define i_keypro cstr
+#define i_cmp cstr_raw_cmp
+#define i_eq cstr_raw_eq
+#define i_keydrop cstr_drop
+#define i_keyclone cstr_clone
+#include <stc/vec.h>
 
 enum ProgramError {
 	LANGUAGE_ERR = 1,
@@ -20,11 +28,13 @@ enum ProgramError {
 	RESPONSE_ERR,
 	USER_CANCEL,
 	OUTPUT_MKDIR_ERR,
-	SNPRINTF_ERR,
-	SPRINTF_ERR,
 	ARG_COUNT_ERR,
-	THREAD_CREATE_ERR,
-	THREAD_JOIN_ERR,
+	FORK_ERR,
+	EXEC_ERR,
+	MALLOC_ERR,
+	REAP_ERR,
+	CMD_ERR,
+	MKVMERGE_ERR,
 };
 
 char* program_error_msg(int err) {
@@ -43,16 +53,20 @@ char* program_error_msg(int err) {
 			return "user cancelled execution.";
 		case OUTPUT_MKDIR_ERR:
 			return "OUTPUT_MKDIR_ERR: mkdir error out unexepectedly. Check permissios on the directory.";
-		case SNPRINTF_ERR:
-			return "SNPRINTF_ERR: encoding failed or command line string too long.";
-		case SPRINTF_ERR:
-			return "SPRINTF_ERR: sprintf encoding failed";
 		case ARG_COUNT_ERR:
 			return "ARG_COUNT_ERR: wrong amount of arguments.";
-		case THREAD_CREATE_ERR:
-			return "THREAD_CREATE_ERR: thread create failed.";
-		case THREAD_JOIN_ERR:
-			return "THREAD_JOIN_ERR: pthread join failed.";
+		case FORK_ERR:
+			return "FORK_ERR: fork failed.";
+		case EXEC_ERR:
+			return "EXEC_ERR: exec failed.";
+		case MALLOC_ERR:
+			return "MALLOC_ERR: malloc failed.";
+		case REAP_ERR:
+			return "REAP_ERR: reap failed.";
+		case CMD_ERR:
+			return "CMD_ERR: command exited with non-zero status.";
+		case MKVMERGE_ERR:
+			return "MKVMERGE_ERR: mkvmerge failed.";
 		default:
 			return "undefined error";
 	}
@@ -63,13 +77,7 @@ int program_error_puts_return(int err) {
 	return err;
 }
 
-
-typedef char* string;
-
-#define MAX_PATH 4096
-
-
-string langs(const string lang) {
+char* langs(const char* lang) {
 	if (strcmp(lang, "jpn") == 0) {
 		return "Japanese";
 	} if (strcmp(lang, "eng") == 0) {
@@ -83,120 +91,166 @@ string langs(const string lang) {
 	}
 }
 
-int compare_str(const void *a, const void *b) {
-	return strcmp((string)a, (string)b);
+pid_t spawn(const char** cmd) {
+	pid_t pid = fork();
+	if (pid < 0) {
+		return pid;
+	}
+
+	execvp(cmd[0], (char* const*)cmd);
+	_exit(EXEC_ERR);
 }
 
-void* run_cmd(void* input) {
-	//int ret = system((string)input);
-	return NULL;
+int reap(pid_t pid) {
+	int status;
+	while (waitpid(pid, &status, 0) < 0) {
+		return REAP_ERR; // only return error if waitpid fails, otherwise keep waiting for child to exit
+	}
+	if (WIFEXITED(status)) {
+		if (WEXITSTATUS(status)) {
+			return CMD_ERR; // return error if child exited with non-zero status
+		}
+	} else {
+		return REAP_ERR; //return erro if child is killed or stopped, which should not happen in this program
+	}
+	return 0;
 }
 
-
-
-typedef struct {
-	char arr[1000][PATH_MAX];
-	size_t len;
-} array;
-
-array init_arr(void) {
-	array ret = {
-		.len = 0,
-	};
-	return ret;
-}
-
-
-void append_str(array* a, const char* input) {
-	strcpy(a->arr[a->len], input);
-	a->len += 1;
-}
-
-// TODO testing
-int addsubs(const string dir, const string videoformat, const string subformat, const string lang) {
-	
-	string language = langs(lang);
+int addsubs(const char* dir, const char* videoformat, const char* subformat, const char* lang) {
+	const char* language = langs(lang);
 	if (language == NULL) {
 		return program_error_puts_return(LANGUAGE_ERR);
 	}
 
-	array videofiles = init_arr();
-	array subfiles = init_arr();
+	vec_cstr videofiles = {0};
+	vec_cstr subfiles = {0};
+	pid_t* pids = NULL;
+	size_t pid_counter = 0;
+	int result = 0;
 
-	DIR *folder = opendir(dir);
+	DIR* folder = opendir(dir);
 	if (folder == NULL) {
-		return program_error_puts_return(DIR_ERR);
+		result = DIR_ERR;
+		goto cleanup;
 	}
 
-	struct dirent *entry;
+	struct dirent* entry;
 	while ((entry = readdir(folder))) {
 		if (entry->d_type == DT_REG) {
 			if (strstr(entry->d_name, videoformat) != NULL) {
-				append_str(&videofiles, entry->d_name);
+				vec_cstr_emplace(&videofiles, entry->d_name);
 			} else if (strstr(entry->d_name, subformat) != NULL) {
-				append_str(&videofiles, entry->d_name);
+				vec_cstr_emplace(&subfiles, entry->d_name);
 			}
 		}
 	}
 	closedir(folder);
 
-	if (videofiles.len == 0 || subfiles.len == 0) {
-		return program_error_puts_return(NO_FILE_ERR);
+	if (vec_cstr_is_empty(&videofiles) || vec_cstr_is_empty(&subfiles)) {
+		result = NO_FILE_ERR;
+		goto cleanup;
 	}
-	if (videofiles.len != subfiles.len) {
-		return program_error_puts_return(MISMATCH_ERR);
-	}
-
-	qsort(videofiles.arr, videofiles.len, PATH_MAX, compare_str);
-	qsort(subfiles.arr, subfiles.len, PATH_MAX, compare_str);
-
-	puts("Are these pairs correct? (Y/n):");
-	char response[10];
-	if (scanf("%s", response) < 0) {
-		return program_error_puts_return(RESPONSE_ERR);
-	}
-	if (strstr(response, "n") != NULL) {
-		return program_error_puts_return(USER_CANCEL);
+	if (vec_cstr_size(&videofiles) != vec_cstr_size(&subfiles)) {
+		result = MISMATCH_ERR;
+		goto cleanup;
 	}
 
-	const string os = "/output";
-	char output_dir[MAX_PATH];
+	vec_cstr_sort(&videofiles);
+	vec_cstr_sort(&subfiles);
+	
+	const size_t process_count = (size_t)vec_cstr_size(&videofiles);
+
+	for (;;) {
+		puts("Are these pairs correct? (Y/n):");
+		for (size_t i = 0; i < process_count; ++i) {
+			const cstr* vid = vec_cstr_at(&videofiles, (isize)i);
+			const cstr* sub = vec_cstr_at(&subfiles, (isize)i);
+			printf("%s \t %s\n", cstr_str(sub), cstr_str(vid));
+		}
+		
+		char response[10];
+		if (fgets(response, sizeof(response), stdin) == NULL) {
+			result = RESPONSE_ERR;
+			goto cleanup;
+		}
+		if (strstr(response, "n") != NULL) {
+			result = USER_CANCEL;
+			goto cleanup;
+		} else if (strstr(response, "y") != NULL) {
+			break;
+		} else {
+			puts("Invalid response. Please enter 'Y' or 'n'.");
+		}
+	}
+
+	const char* os = "/output";
+	char output_dir[PATH_MAX];
 	strcpy(output_dir, dir);
 	strcat(output_dir, os);
 	int ret = mkdir(output_dir, 0770);
 	if (ret != 0 && errno != EEXIST) {
-		return program_error_puts_return(OUTPUT_MKDIR_ERR);
+		result = OUTPUT_MKDIR_ERR;
+		goto cleanup;
 	}
 
-	// TODO test loop and join
-	pthread_t thread_id;
-	for (int i = 0; i < subfiles.len; i++) {
-		//string sub = subfiles.ptr[i];
-		string vid = videofiles.arr[i];
+	pids = malloc(sizeof *pids * process_count);
+	if (pids == NULL) {
+		result = MALLOC_ERR;
+		goto cleanup;
+	}
 
-		const string mkvmerge_cmd_str = "mkvmerge -o %s/%s %s --language 0:%s --track-name 0:%s";
-		string cmd = malloc(MAX_PATH*3 + strlen(mkvmerge_cmd_str)  + strlen(lang) + strlen(language) + 3);
-		int ret = sprintf(cmd, mkvmerge_cmd_str, output_dir, vid, vid, lang, language);
-		if (ret < 0) {
-			return program_error_puts_return(SPRINTF_ERR);
+	for (size_t i = 0; i < process_count; ++i) {
+		const cstr* vid = vec_cstr_at(&videofiles, (isize)i);
+		const cstr* sub = vec_cstr_at(&subfiles, (isize)i);
+
+		cstr output = cstr_from_fmt("%s/%s", output_dir, *vid);
+		cstr lang_f = cstr_from_fmt("0:%s", lang);
+		cstr language_f = cstr_from_fmt("0:%s", language);
+		bool fork_failed = false;
+		c_defer (cstr_drop(&output), cstr_drop(&lang_f), cstr_drop(&language_f)) {
+			const char* cmd[] = {
+				"mkvmerge",
+				"-o",
+				cstr_str(&output),
+				cstr_str(vid),
+				"--language",
+				cstr_str(&lang_f),
+				"--track-name",
+				cstr_str(&language_f),
+				cstr_str(sub),
+				NULL
+			};
+
+			pid_t pid = spawn(cmd);
+			if (pid < 0) {
+				result = FORK_ERR;
+				fork_failed = true;
+			} else {
+				pids[pid_counter++] = pid;
+			}
 		}
-		
-		ret = pthread_create(&thread_id, NULL, run_cmd, (void*)cmd);
-		if (ret != 0) {
-			return program_error_puts_return(THREAD_CREATE_ERR);
+		if (fork_failed) break;
+	}
+
+	for (size_t i = 0; i < pid_counter; ++i) {
+		int reap_result = reap(pids[i]);
+		if (reap_result == CMD_ERR) {
+			result = MKVMERGE_ERR;
+			break;
+		} else if (reap_result != 0 && result == 0) {
+			result = reap_result;
+			break;
 		}
-		free(cmd);	
 	}
-	ret = pthread_join(thread_id,NULL);
-	if (ret != 0) {
-		return program_error_puts_return(THREAD_JOIN_ERR);
-	}
-	return 0;
+
+cleanup:
+	free(pids);
+	vec_cstr_drop(&videofiles);
+	vec_cstr_drop(&subfiles);
+	return result == 0 ? 0 : program_error_puts_return(result);
 }
 
-
-
-int main(int argc, string argv[]) { 
+int main(int argc, char* argv[]) {
 	if (argc != 5) {
 		return program_error_puts_return(ARG_COUNT_ERR);
 	}
