@@ -31,7 +31,6 @@
    "tur" "Turkish"
    "tha" "Thai"
    "pol" "Polish"
-   "nld" "Dutch"
    "ukr" "Ukrainian"})
 
 (defn- mkvmerge [output-dir videofile language track-name subfile]
@@ -50,7 +49,7 @@
 
 (defn add-subs [{:keys [dir videoformat subformat lang sync]}]
   (let [language (or (get langs lang)
-                     (throw (ex-info (str lang " language not supported.") {:lang lang})))
+                     (throw (ex-info (str lang " language not supported.") {})))
         files (or (.listFiles (File. dir))
                   (throw (ex-info (str "Directory not found: " dir) {})))
         videofiles (->> files
@@ -83,9 +82,7 @@
                       (run-cmd dir (ffs vid sub sub)))
                     (println "Multiplexing" vid)
                     (run-cmd dir (mkvmerge output-dir vid lang language sub))))))
-           doall
-           (map deref)
-           doall)))
+      doall)))
 
 (def cli-options
   [["-d" "--dir DIR" "Directory with the video and sub files."

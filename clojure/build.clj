@@ -17,7 +17,10 @@
                :target-dir class-dir})
   (b/compile-clj {:basis @basis
                   :src-dirs ["src"]
-                  :class-dir class-dir})
+                  :class-dir class-dir
+                  :compile-opts {:disable-locals-clearing false
+                                 :direct-linking true
+                                 :elide-meta [:doc :file :line :added]}})
   (b/uber {:class-dir class-dir
            :uber-file uber-file
            :basis @basis
